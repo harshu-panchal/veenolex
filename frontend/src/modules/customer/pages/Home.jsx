@@ -640,7 +640,7 @@ const Home = () => {
   };
 
   return (
-    <div className={`min-h-screen pt-[250px] md:pt-[220px] ${products.length === 0 && !isLoading ? "bg-white" : "bg-[#FAF9F4]"}`}>
+    <div className={`min-h-screen pt-[222px] md:pt-[250px] ${products.length === 0 && !isLoading ? "bg-white" : "bg-[#FAF9F4]"}`}>
       <div className={cn("contents", isProductDetailOpen && "hidden md:contents")}>
         <MainLocationHeader categories={categories} activeCategory={activeCategory} onCategorySelect={setActiveCategory} hideSearchBar={true} isLoading={isLoading} />
       </div>

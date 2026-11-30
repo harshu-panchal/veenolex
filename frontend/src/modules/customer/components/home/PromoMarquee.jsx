@@ -22,12 +22,12 @@ const PromoMarquee = () => {
   }
 
   return (
-    <div className="w-full -mt-[2px] md:-mt-[2px] mb-1.5 md:mb-2">
+    <div className="w-full mb-1.5 md:mb-2">
       <div 
         style={{ backgroundColor: "#2E7D32", borderColor: "#236326" }}
         className="relative overflow-hidden border-y shadow-[0_10px_30px_rgba(15,23,42,0.08)]"
       >
-        <div className="classic-marquee-track flex w-max items-center gap-4 px-3 py-1.5 text-sm font-semibold text-white -translate-y-[5px] md:px-6 md:py-2 md:text-base">
+        <div className="classic-marquee-track flex w-max items-center gap-4 px-3 py-1.5 text-sm font-semibold text-white md:px-6 md:py-2 md:text-base">
           {repeatedMessages.map((message, idx) => (
             <React.Fragment key={`${message}-${idx}`}>
               <span className="whitespace-nowrap text-white">{message}</span>
