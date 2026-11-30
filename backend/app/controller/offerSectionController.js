@@ -52,14 +52,14 @@ export const getPublicOfferSections = async (req, res) => {
           .populate("sellerIds", "shopName name logo")
           .populate({
             path: "productIds",
-            select: "name slug price salePrice mainImage stock unit sellerId status approvalStatus",
+            select: "name slug description weight variants price salePrice mainImage stock unit sellerId status approvalStatus",
             match: {
               status: { $ne: "archived" },
             },
           })
           .populate({
             path: "productDetails.productId",
-            select: "name slug price salePrice mainImage stock unit sellerId status approvalStatus",
+            select: "name slug description weight variants price salePrice mainImage stock unit sellerId status approvalStatus",
             match: {
               status: { $ne: "archived" },
             },
@@ -108,7 +108,7 @@ export const getPublicOfferSections = async (req, res) => {
             })
               .sort({ salesCount: -1, createdAt: -1 })
               .limit(10)
-              .select("name slug price salePrice mainImage stock unit sellerId status approvalStatus")
+              .select("name slug description weight variants price salePrice mainImage stock unit sellerId status approvalStatus")
               .lean();
 
             results.push({

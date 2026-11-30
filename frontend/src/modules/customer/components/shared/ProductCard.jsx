@@ -175,7 +175,7 @@ const ProductCard = React.memo(
           return clean.slice(0, 45) + (clean.length > 45 ? "..." : "");
         }
       }
-      return "100% Pure & Natural | Quality Guarantees";
+      return "";
     }, [product]);
 
     const handleProductClick = React.useCallback(
@@ -505,9 +505,11 @@ const ProductCard = React.memo(
           )}
 
           {/* Tagline/Benefit */}
-          <p className="text-[12px] font-medium text-green-600 leading-tight">
-            {benefitText}
-          </p>
+          {benefitText && (
+            <p className="text-[12px] font-medium text-green-600 leading-tight">
+              {benefitText}
+            </p>
+          )}
 
           {/* Weight */}
           <p className="text-[12px] font-semibold text-slate-500">

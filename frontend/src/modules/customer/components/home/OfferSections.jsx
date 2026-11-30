@@ -28,6 +28,8 @@ const OfferSectionItem = ({ section, noServiceData }) => {
         price: activePrice,
         originalPrice: originalPrice,
         weight: p.weight,
+        description: p.description,
+        variants: p.variants,
         deliveryTime: p.deliveryTime,
       };
     });
