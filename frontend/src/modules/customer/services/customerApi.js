@@ -108,6 +108,9 @@ export const customerApi = {
     axiosInstance.post("/payments/create-order", data),
   verifyPaymentStatus: (id) => axiosInstance.get(`/payments/status/${id}`),
   verifyRazorpayPayment: (data) => axiosInstance.post("/payments/verify", data),
+  // Tells the server a Razorpay attempt failed or the window was closed.
+  reportPaymentAttemptEvent: (data) =>
+    axiosInstance.post("/payments/attempt-event", data),
 
   // Support & Reviews
   getProductReviews: (productId) =>

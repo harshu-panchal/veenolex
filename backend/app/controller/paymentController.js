@@ -4,10 +4,12 @@ import {
   verifyPhonePePaymentStatus,
   verifyRazorpaySignatureAndStatus,
   processPhonePeWebhook,
+  recordPaymentAttemptEvent,
 } from "../services/paymentService.js";
 import {
   createPaymentOrderSchema,
   verifyPaymentClientSchema,
+  paymentAttemptEventSchema,
   validateSchema,
 } from "../validation/paymentValidation.js";
 import logger from "../services/logger.js";
@@ -248,6 +250,26 @@ export const verifyRazorpayPayment = async (req, res) => {
       userId: req.user?.id,
       correlationId: req.correlationId || null,
     });
+    return handleResponse(res, error.statusCode || 500, error.message);
+  }
+};
+
+/**
+ * The checkout page reports that a Razorpay attempt failed or that the
+ * customer closed the payment window, so the admin can see it on the order.
+ * The order itself stays payable until it expires.
+ */
+export const recordPaymentAttemptEventFromClient = async (req, res) => {
+  try {
+    const payload = validateSchema(paymentAttemptEventSchema, req.body || {});
+    const result = await recordPaymentAttemptEvent({
+      gatewayOrderId: payload.razorpayOrderId,
+      event: payload.event,
+      reason: payload.reason,
+      userId: req.user?.id,
+    });
+    return handleResponse(res, 200, "Payment attempt recorded", result);
+  } catch (error) {
     return handleResponse(res, error.statusCode || 500, error.message);
   }
 };
