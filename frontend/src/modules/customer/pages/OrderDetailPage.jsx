@@ -894,6 +894,12 @@ const OrderDetailPage = () => {
           },
           modal: {
             ondismiss: function () {
+              customerApi
+                .reportPaymentAttemptEvent({
+                  razorpayOrderId: gatewayDetails.id,
+                  event: "DISMISSED",
+                })
+                .catch(() => {});
               toast.warning("Payment cancelled.");
             }
           },
@@ -940,6 +946,17 @@ const OrderDetailPage = () => {
         };
 
         const rzp = new window.Razorpay(options);
+        // Razorpay keeps the window open after a declined payment so the
+        // customer can try again; record it for the admin.
+        rzp.on("payment.failed", (response) => {
+          customerApi
+            .reportPaymentAttemptEvent({
+              razorpayOrderId: gatewayDetails.id,
+              event: "FAILED",
+              reason: String(response?.error?.description || "").slice(0, 300),
+            })
+            .catch(() => {});
+        });
         rzp.open();
       } else {
         toast.error(response.data.message || "Failed to initiate payment");

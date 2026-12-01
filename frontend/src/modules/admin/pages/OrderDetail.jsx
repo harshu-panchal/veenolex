@@ -35,6 +35,7 @@ import { cn } from '@/lib/utils';
 import { useToast } from '@shared/components/ui/Toast';
 import { formatArrivalText } from '@shared/utils/deliveryTime';
 import { formatOrderAddress, getOrderAddressCoords } from '@shared/utils/orderAddress';
+import { getOrderPaymentStatus, PAYMENT_STATUS_TONE_CLASSES } from '@shared/utils/paymentStatus';
 
 const OrderDetail = () => {
     const { orderId } = useParams();
@@ -503,12 +504,28 @@ const OrderDetail = () => {
                             </h4>
                         </div>
                         <div className="p-4 space-y-6">
-                            <div className="flex justify-between items-center bg-slate-50 p-4 rounded-2xl">
-                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Protocol Summary</span>
-                                <Badge className={cn("border-none text-[8px] font-black uppercase", order.payment?.status === 'completed' ? 'bg-brand-100 text-brand-700' : 'bg-amber-100 text-amber-700')}>
-                                    {order.payment?.status || 'PENDING'}
-                                </Badge>
-                            </div>
+                            {(() => {
+                                const paymentStatus = getOrderPaymentStatus(order);
+                                return (
+                                    <div className="bg-slate-50 p-4 rounded-2xl space-y-2">
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment Status</span>
+                                            <span
+                                                className={cn(
+                                                    "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider whitespace-nowrap",
+                                                    PAYMENT_STATUS_TONE_CLASSES[paymentStatus.tone] || PAYMENT_STATUS_TONE_CLASSES.neutral
+                                                )}
+                                            >
+                                                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                                {paymentStatus.label}
+                                            </span>
+                                        </div>
+                                        {paymentStatus.detail && (
+                                            <p className="text-[11px] font-bold text-slate-500 leading-snug">{paymentStatus.detail}</p>
+                                        )}
+                                    </div>
+                                );
+                            })()}
                             <div className="flex items-center justify-between px-2">
                                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">TXN Hash</span>
                                 <div className="flex items-center gap-2">

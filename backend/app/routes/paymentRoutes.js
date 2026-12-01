@@ -3,6 +3,7 @@ import {
   createPaymentOrder,
   verifyPaymentStatus,
   verifyRazorpayPayment,
+  recordPaymentAttemptEventFromClient,
   handlePhonePeWebhook,
   handlePhonePeSellerWebhook
 } from "../controller/paymentController.js";
@@ -42,6 +43,17 @@ paymentRoute.post(
   verifyToken,
   paymentRouteRateLimiter,
   verifyRazorpayPayment,
+);
+
+/**
+ * Checkout page reports a failed Razorpay attempt or a closed payment window.
+ * Auth: Required (the customer who owns the payment)
+ */
+paymentRoute.post(
+  "/attempt-event",
+  verifyToken,
+  paymentRouteRateLimiter,
+  recordPaymentAttemptEventFromClient,
 );
 
 /**

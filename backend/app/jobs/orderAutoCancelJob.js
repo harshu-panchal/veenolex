@@ -1,6 +1,19 @@
 import dotenv from "dotenv";
 import Order from "../models/order.js";
+import Payment from "../models/payment.js";
 import { WORKFLOW_STATUS } from "../constants/orderWorkflow.js";
+import {
+  COD_ADVANCE_STATUS,
+  ORDER_PAYMENT_STATUS,
+  PAYMENT_ATTEMPT_EVENT,
+} from "../constants/finance.js";
+import {
+  PAYMENT_EVENT_SOURCE,
+  PAYMENT_GATEWAY,
+  PAYMENT_STATUS,
+} from "../constants/payment.js";
+import { reconcilePaymentStatus } from "../services/paymentService.js";
+import { getActivePaymentProvider } from "../services/payment/providerRegistry.js";
 import {
   processSellerTimeoutJob,
   processDeliveryTimeoutJob,
@@ -37,6 +50,113 @@ const COD_ADVANCE_REFUND_SYNC_INTERVAL_MS = parseInt(
   10,
 );
 let lastCodAdvanceRefundSyncAt = 0;
+
+// When the gateway cannot be asked about an order's payment (outage, bad
+// credentials), the order is checked again after this long, not every tick.
+const PAYMENT_CHECK_RETRY_MS = 5 * 60 * 1000;
+const paymentCheckRetryAt = new Map();
+
+const UNPAID_PAYMENT_STATUSES = [
+  ORDER_PAYMENT_STATUS.CREATED,
+  ORDER_PAYMENT_STATUS.ADVANCE_PENDING,
+];
+
+/**
+ * Decides whether an unpaid order may be cancelled for payment timeout and
+ * how its payment ended:
+ *   - FAILED:    the customer tried to pay and no attempt went through
+ *   - CANCELLED: nothing was attempted (window closed or never opened)
+ *
+ * Razorpay has no webhook here, so a customer can finish paying while the
+ * browser's verify call never reaches us. Each open Razorpay attempt is
+ * checked with the gateway first: a paid one is recorded by
+ * `reconcilePaymentStatus` (which moves the order on to the seller) and the
+ * order is kept. If the gateway cannot be reached the order is kept too and
+ * checked again later.
+ */
+async function checkUnpaidOrderBeforeExpiry(row) {
+  let failed = row.paymentAttempt?.lastEvent === PAYMENT_ATTEMPT_EVENT.FAILED;
+  const outcome = () =>
+    failed ? ORDER_PAYMENT_STATUS.FAILED : ORDER_PAYMENT_STATUS.CANCELLED;
+
+  // Only Razorpay attempts can be looked up this way (as in the
+  // reconciliation job); PhonePe reports outcomes through its webhook.
+  if (getActivePaymentProvider().providerName !== PAYMENT_GATEWAY.RAZORPAY) {
+    return { canCancel: true, outcome: outcome(), openPayments: [] };
+  }
+
+  const key = String(row._id);
+  if ((paymentCheckRetryAt.get(key) || 0) > Date.now()) return { canCancel: false };
+
+  const payments = await Payment.find({
+    gatewayName: PAYMENT_GATEWAY.RAZORPAY,
+    $or: [{ orderIds: row._id }, { order: row._id }],
+  });
+  // A checkout split into several orders shares one payment; a sibling
+  // that expired first may already have closed it as failed.
+  if (payments.some((payment) => payment.status === PAYMENT_STATUS.FAILED)) failed = true;
+  const openPayments = payments.filter((payment) =>
+    [PAYMENT_STATUS.CREATED, PAYMENT_STATUS.PENDING].includes(payment.status),
+  );
+
+  try {
+    for (const payment of openPayments) {
+      const { status, gatewayState } = await reconcilePaymentStatus(payment);
+      if (status === PAYMENT_STATUS.CAPTURED) {
+        logger.warn("payment timeout skipped: gateway reports the payment as paid", {
+          jobName: "orderAutoCancelJob",
+          orderId: row.orderId,
+          gatewayOrderId: payment.gatewayOrderId,
+        });
+        paymentCheckRetryAt.delete(key);
+        return { canCancel: false };
+      }
+      if (String(gatewayState || "").toLowerCase() === "attempted") failed = true;
+    }
+  } catch (err) {
+    paymentCheckRetryAt.set(key, Date.now() + PAYMENT_CHECK_RETRY_MS);
+    logger.warn("payment timeout deferred: could not confirm payment with the gateway", {
+      jobName: "orderAutoCancelJob",
+      orderId: row.orderId,
+      error: err.message,
+    });
+    return { canCancel: false };
+  }
+
+  paymentCheckRetryAt.delete(key);
+  return { canCancel: true, outcome: outcome(), openPayments };
+}
+
+/**
+ * Closes the payment attempts of an order that expired unpaid, so the
+ * reconciliation job stops polling them and they read as failed/cancelled.
+ */
+async function closeExpiredPayments(openPayments, outcome, failureReason) {
+  const status =
+    outcome === ORDER_PAYMENT_STATUS.FAILED ? PAYMENT_STATUS.FAILED : PAYMENT_STATUS.CANCELLED;
+  const now = new Date();
+  for (const payment of openPayments) {
+    await Payment.updateOne(
+      { _id: payment._id, status: { $in: [PAYMENT_STATUS.CREATED, PAYMENT_STATUS.PENDING] } },
+      {
+        $set: {
+          status,
+          failureReason,
+          ...(status === PAYMENT_STATUS.FAILED ? { failedAt: now } : {}),
+        },
+        $push: {
+          statusHistory: {
+            fromStatus: payment.status,
+            toStatus: status,
+            source: PAYMENT_EVENT_SOURCE.SYSTEM,
+            reason: `Order expired unpaid: ${failureReason}`,
+            changedAt: now,
+          },
+        },
+      },
+    );
+  }
+}
 
 /**
  * Fallback when Bull/Redis is unavailable: reconciles expired seller-pending orders (v2)
@@ -118,27 +238,37 @@ const autoCancelExpiredOrders = async () => {
     }
 
     // Unpaid online orders, and COD orders whose advance was never paid.
+    // Only orders still in their placement status: one moved on by hand
+    // (e.g. marked delivered from the admin status dropdown) is left for a
+    // person to sort out, not cancelled, restocked and settlement-reversed.
     const paymentExpiredOrders = await Order.find({
       workflowVersion: { $gte: 2 },
       workflowStatus: WORKFLOW_STATUS.CREATED,
+      status: "pending",
       $or: [
         { paymentMode: "ONLINE" },
-        { paymentMode: "COD", "codAdvance.status": "PENDING" },
+        { paymentMode: "COD", "codAdvance.status": COD_ADVANCE_STATUS.PENDING },
       ],
-      paymentStatus: { $ne: "PAID" },
+      paymentStatus: { $in: UNPAID_PAYMENT_STATUSES },
       "stockReservation.status": { $ne: "RELEASED" },
       "stockReservation.expiresAt": { $lte: now },
     })
-      .select("_id orderId")
+      .select("_id orderId paymentMode paymentAttempt")
       .lean();
 
     for (const row of paymentExpiredOrders) {
       try {
+        const check = await checkUnpaidOrderBeforeExpiry(row);
+        if (!check.canCancel) continue;
+
+        const paymentFailed = check.outcome === ORDER_PAYMENT_STATUS.FAILED;
+        const cancelReason = paymentFailed ? "Payment failed" : "Payment not completed";
         const updated = await Order.findOneAndUpdate(
           {
             _id: row._id,
             workflowStatus: WORKFLOW_STATUS.CREATED,
-            paymentStatus: { $ne: "PAID" },
+            status: "pending",
+            paymentStatus: { $in: UNPAID_PAYMENT_STATUSES },
           },
           {
             $set: {
@@ -146,20 +276,33 @@ const autoCancelExpiredOrders = async () => {
               status: "cancelled",
               orderStatus: "cancelled",
               cancelledBy: "system",
-              cancelReason: "Payment timeout",
+              cancelReason,
+              paymentStatus: check.outcome,
+              ...(row.paymentMode === "COD"
+                ? { "codAdvance.status": COD_ADVANCE_STATUS.FAILED }
+                : {}),
             },
           },
           { new: true },
         );
         if (updated) {
+          await closeExpiredPayments(
+            check.openPayments,
+            check.outcome,
+            paymentFailed
+              ? row.paymentAttempt?.failureReason || "Payment attempt failed"
+              : "Customer did not complete the payment",
+          );
           await compensateOrderCancellation(updated, updated.orderId);
           emitNotificationEvent(NOTIFICATION_EVENTS.ORDER_CANCELLED, {
             orderId: updated.orderId,
             customerId: updated.customer,
             userId: updated.customer,
             sellerId: updated.seller,
-            customerMessage: "Order cancelled due to payment timeout.",
-            sellerMessage: `Order #${updated.orderId} cancelled due to payment timeout.`,
+            customerMessage: paymentFailed
+              ? "Order cancelled because the payment failed."
+              : "Order cancelled because the payment was not completed.",
+            sellerMessage: `Order #${updated.orderId} cancelled: ${cancelReason.toLowerCase()}.`,
           });
         }
       } catch (err) {
