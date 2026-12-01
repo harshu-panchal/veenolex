@@ -15,8 +15,19 @@ export const ORDER_PAYMENT_STATUS = {
   CASH_COLLECTED: "CASH_COLLECTED",
   PARTIALLY_REMITTED: "PARTIALLY_REMITTED",
   COD_RECONCILED: "COD_RECONCILED",
+  // The customer paid and the gateway declined every attempt.
   FAILED: "FAILED",
+  // No payment was made: the customer closed the payment window (or never
+  // opened it) and the order expired unpaid.
+  CANCELLED: "CANCELLED",
   REFUNDED: "REFUNDED",
+};
+
+// Order.paymentAttempt.lastEvent: what the customer's last online payment
+// attempt did, reported by the checkout page while the order can still be paid.
+export const PAYMENT_ATTEMPT_EVENT = {
+  FAILED: "FAILED",
+  CANCELLED: "CANCELLED",
 };
 
 export const ORDER_SETTLEMENT_STATUS = {
@@ -210,4 +221,5 @@ export const ALL_DELIVERY_PRICING_MODES = Object.values(DELIVERY_PRICING_MODE);
 export const ALL_COD_ADVANCE_STATUSES = Object.values(COD_ADVANCE_STATUS);
 export const ALL_COD_ADVANCE_SCOPES = Object.values(COD_ADVANCE_SCOPE);
 export const ALL_PAYMENT_PURPOSES = Object.values(PAYMENT_PURPOSE);
+export const ALL_PAYMENT_ATTEMPT_EVENTS = Object.values(PAYMENT_ATTEMPT_EVENT);
 export const ALL_FINANCE_AUDIT_ACTIONS = Object.values(FINANCE_AUDIT_ACTION);
