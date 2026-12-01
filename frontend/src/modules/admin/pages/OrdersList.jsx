@@ -31,6 +31,10 @@ import {
     getLegacyStatusFromOrder,
     adminRouteMatchesOrder,
 } from '@/shared/utils/orderStatus';
+import {
+    getOrderPaymentStatus,
+    PAYMENT_STATUS_TONE_CLASSES,
+} from '@/shared/utils/paymentStatus';
 
 const resolvePaymentMethod = (o) => {
     const rawMode = (o.paymentMode || o.posPaymentMethod || o.payment?.method || '').toString().toUpperCase();
@@ -190,7 +194,7 @@ const OrdersList = () => {
     const handleCSVExport = () => {
         setIsExporting(true);
         try {
-            const headers = ["Order ID", "Customer", "Seller", "Status", "Amount", "Date", "Payment Method"];
+            const headers = ["Order ID", "Customer", "Seller", "Status", "Amount", "Date", "Payment Method", "Payment Status"];
             const rows = orders.map(o => [
                 o.id,
                 o.customer,
@@ -198,7 +202,8 @@ const OrdersList = () => {
                 o.status.toUpperCase(),
                 `₹${o.amount}`,
                 o.date,
-                o.payment
+                o.payment,
+                o.paymentStatus?.label || ''
             ]);
 
             const csvContent = [headers, ...rows].map(e => e.join(",")).join("\n");
@@ -250,6 +255,7 @@ const OrdersList = () => {
                         returnStatus: o.returnStatus,
                         date: new Date(o.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
                         payment: resolvePaymentMethod(o),
+                        paymentStatus: getOrderPaymentStatus(o),
                     };
                 });
                 setOrders(formatted);
@@ -353,7 +359,7 @@ const OrdersList = () => {
             return;
         }
 
-        const headers = ['Order ID', 'Date', 'Customer', 'Seller', 'Items', 'Amount', 'Status', 'Payment'];
+        const headers = ['Order ID', 'Date', 'Customer', 'Seller', 'Items', 'Amount', 'Status', 'Payment', 'Payment Status'];
         const csvContent = [
             headers.join(','),
             ...safeOrders.map(o => [
@@ -364,7 +370,8 @@ const OrdersList = () => {
                 o.items,
                 o.amount,
                 o.status,
-                o.payment
+                o.payment,
+                o.paymentStatus?.label || ''
             ].join(','))
         ].join('\n');
 
@@ -529,7 +536,7 @@ const OrdersList = () => {
                                 <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Order Details</th>
                                 <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Customer</th>
                                 <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Seller</th>
-                                <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment Method</th>
+                                <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Payment</th>
                                 <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</th>
                                 <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Amount</th>
                                 <th className="px-4 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Action</th>
@@ -608,19 +615,34 @@ const OrdersList = () => {
                                             const pm = order.payment;
                                             const isCOD = pm === "COD" || pm === "Cash";
                                             const isWallet = pm === "Wallet";
+                                            const paymentStatus = order.paymentStatus;
                                             return (
-                                                <span
-                                                    className={cn(
-                                                        "inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider",
-                                                        isCOD
-                                                            ? "bg-amber-100 text-amber-800 border border-amber-200"
-                                                            : isWallet
-                                                            ? "bg-purple-100 text-purple-800 border border-purple-200"
-                                                            : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                                <div className="flex flex-col items-start gap-1.5">
+                                                    <span
+                                                        className={cn(
+                                                            "inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider",
+                                                            isCOD
+                                                                ? "bg-amber-100 text-amber-800 border border-amber-200"
+                                                                : isWallet
+                                                                ? "bg-purple-100 text-purple-800 border border-purple-200"
+                                                                : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                                                        )}
+                                                    >
+                                                        {pm}
+                                                    </span>
+                                                    {paymentStatus && (
+                                                        <span
+                                                            title={paymentStatus.detail}
+                                                            className={cn(
+                                                                "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[9px] font-black uppercase tracking-wider whitespace-nowrap",
+                                                                PAYMENT_STATUS_TONE_CLASSES[paymentStatus.tone] || PAYMENT_STATUS_TONE_CLASSES.neutral
+                                                            )}
+                                                        >
+                                                            <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                                            {paymentStatus.label}
+                                                        </span>
                                                     )}
-                                                >
-                                                    {pm}
-                                                </span>
+                                                </div>
                                             );
                                         })()}
                                     </td>
