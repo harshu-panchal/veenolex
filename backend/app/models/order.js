@@ -5,6 +5,7 @@ import {
   ALL_ORDER_SETTLEMENT_STATUSES,
   ALL_PAYMENT_MODES,
   ALL_COD_ADVANCE_STATUSES,
+  ALL_PAYMENT_ATTEMPT_EVENTS,
   COD_ADVANCE_STATUS,
   CURRENCY,
 } from "../constants/finance.js";
@@ -350,6 +351,15 @@ const orderSchema = new mongoose.Schema(
       refundStatus: { type: String, default: null },
       refundedAt: { type: Date, default: null },
       refundFailureReason: { type: String, default: null },
+    },
+    // The customer's last online payment attempt (full payment or COD
+    // advance) while the order is still unpaid: the checkout page reports
+    // when the gateway declines a payment or the customer closes the window.
+    // The order stays payable until its reservation expires.
+    paymentAttempt: {
+      lastEvent: { type: String, enum: [...ALL_PAYMENT_ATTEMPT_EVENTS, null], default: null },
+      lastEventAt: { type: Date, default: null },
+      failureReason: { type: String, default: null },
     },
     // Audit Phase 5 (C-2 + C-4 + H-2 + H-6 + H-7): canonical coupon
     // reference + frozen rule snapshot persisted at place-order so the
@@ -786,6 +796,7 @@ const PAYMENT_STATUS_TO_LEGACY = {
   COD_RECONCILED: "completed",
   REFUNDED: "refunded",
   FAILED: "failed",
+  CANCELLED: "failed",
 };
 
 function deriveLegacyPaymentStatus(canonical) {

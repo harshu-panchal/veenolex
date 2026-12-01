@@ -8,6 +8,7 @@ import PaymentWebhookEvent from "../models/paymentWebhookEvent.js";
 import {
   COD_ADVANCE_STATUS,
   ORDER_PAYMENT_STATUS,
+  PAYMENT_ATTEMPT_EVENT,
   PAYMENT_PURPOSE,
 } from "../constants/finance.js";
 import {
@@ -225,13 +226,6 @@ function getPayableAmountPaise(target) {
   return Math.round(amountRupees * 100);
 }
 
-
-function paymentStatusToOrderPaymentStatus(status) {
-  if (status === PAYMENT_STATUS.CAPTURED) return ORDER_PAYMENT_STATUS.PAID;
-  if (status === PAYMENT_STATUS.FAILED) return ORDER_PAYMENT_STATUS.FAILED;
-  if (status === PAYMENT_STATUS.REFUNDED) return ORDER_PAYMENT_STATUS.REFUNDED;
-  return ORDER_PAYMENT_STATUS.CREATED;
-}
 
 async function transitionPaymentState(payment, {
   nextStatus,
@@ -510,14 +504,81 @@ async function handleOrderSideEffectsFromPaymentStatus(payment, nextStatus, reas
     return;
   }
 
-  await Order.updateMany(
-    { _id: { $in: orders.map((order) => order._id) } },
-    {
-      $set: {
-        paymentStatus: paymentStatusToOrderPaymentStatus(nextStatus),
-      },
+  // Still unsettled (CREATED / PENDING / AUTHORIZED): nothing to record on
+  // the orders, which keep their unpaid status from placement (CREATED
+  // online, ADVANCE_PENDING for a COD advance). Writing CREATED here made
+  // the reconciliation job overwrite a COD order's ADVANCE_PENDING, and
+  // would undo the CANCELLED / FAILED an unpaid order gets when it expires.
+}
+
+const PAYMENT_ATTEMPT_EVENT_FROM_CLIENT = {
+  DISMISSED: PAYMENT_ATTEMPT_EVENT.CANCELLED,
+  FAILED: PAYMENT_ATTEMPT_EVENT.FAILED,
+};
+
+/**
+ * Records what the checkout page saw happen to an online payment attempt:
+ * the gateway declined it (`FAILED`) or the customer closed the payment
+ * window (`DISMISSED`). Only orders still waiting for this payment are
+ * marked; they stay payable until their reservation expires. A failure is
+ * not overwritten by a later close, so the admin still sees that the
+ * customer tried to pay.
+ */
+export async function recordPaymentAttemptEvent({
+  gatewayOrderId,
+  event,
+  reason = "",
+  userId,
+}) {
+  const lastEvent = PAYMENT_ATTEMPT_EVENT_FROM_CLIENT[String(event || "").toUpperCase()];
+  if (!lastEvent) {
+    const err = new Error("event must be DISMISSED or FAILED");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const payment = await Payment.findOne({ gatewayOrderId });
+  if (!payment) {
+    const err = new Error("Payment attempt not found");
+    err.statusCode = 404;
+    throw err;
+  }
+  if (String(payment.customer) !== String(userId)) {
+    const err = new Error("Not authorized to update this payment");
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const orderIds = payment.orderIds?.length ? payment.orderIds : [payment.order];
+  const filter = {
+    _id: { $in: orderIds },
+    workflowStatus: WORKFLOW_STATUS.CREATED,
+    paymentStatus: {
+      $in: [ORDER_PAYMENT_STATUS.CREATED, ORDER_PAYMENT_STATUS.ADVANCE_PENDING],
     },
-  );
+  };
+  if (lastEvent === PAYMENT_ATTEMPT_EVENT.CANCELLED) {
+    filter["paymentAttempt.lastEvent"] = { $ne: PAYMENT_ATTEMPT_EVENT.FAILED };
+  }
+
+  const result = await Order.updateMany(filter, {
+    $set: {
+      "paymentAttempt.lastEvent": lastEvent,
+      "paymentAttempt.lastEventAt": new Date(),
+      ...(lastEvent === PAYMENT_ATTEMPT_EVENT.FAILED
+        ? { "paymentAttempt.failureReason": String(reason || "").slice(0, 300) || null }
+        : {}),
+    },
+  });
+
+  logger.info("payment_attempt_event_recorded", {
+    gatewayOrderId,
+    publicOrderId: payment.publicOrderId,
+    event: lastEvent,
+    ordersUpdated: result?.modifiedCount ?? 0,
+  });
+
+  return { event: lastEvent, ordersUpdated: result?.modifiedCount ?? 0 };
 }
 
 export async function createPaymentOrderForOrderRef({
@@ -875,6 +936,9 @@ export async function reconcilePaymentStatus(payment) {
   return {
     payment,
     status: nextStatus,
+    // The gateway's own state, e.g. Razorpay "created" (never tried) vs
+    // "attempted" (tried and not paid), both of which map to PENDING.
+    gatewayState: statusResp.state,
   };
 }
 
