@@ -146,7 +146,8 @@ const ProductCard = React.memo(
     const variantLabel = React.useMemo(() => {
       const name = defaultVariant?.name;
       if (name && name.toLowerCase() !== "default") return name;
-      return product.weight || "1 unit";
+      // No invented unit: blank when the admin did not enter a weight/variant.
+      return product.weight || "";
     }, [defaultVariant, product.weight]);
 
     const benefitText = React.useMemo(() => {
@@ -391,12 +392,14 @@ const ProductCard = React.memo(
                 )}
               />
             </div>
-            <div
-              className={cn(
-                "bg-brand-50 text-brand-600 font-bold rounded px-1.5 py-0 tracking-wide text-[8px] sm:text-[9px]",
-              )}>
-              {variantLabel}
-            </div>
+            {variantLabel && (
+              <div
+                className={cn(
+                  "bg-brand-50 text-brand-600 font-bold rounded px-1.5 py-0 tracking-wide text-[8px] sm:text-[9px]",
+                )}>
+                {variantLabel}
+              </div>
+            )}
           </div>
 
           {/* Seller Name */}
@@ -512,9 +515,11 @@ const ProductCard = React.memo(
           )}
 
           {/* Weight */}
-          <p className="text-[12px] font-semibold text-slate-500">
-            {variantLabel}
-          </p>
+          {variantLabel && (
+            <p className="text-[12px] font-semibold text-slate-500">
+              {variantLabel}
+            </p>
+          )}
 
           {/* Ratings & Reviews */}
           <div className="flex items-center gap-1.5 justify-center text-[11px] font-semibold text-slate-500 min-h-[16px]">

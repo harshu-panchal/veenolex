@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState } from "react";
 import Button from "@shared/components/ui/Button";
 import Badge from "@shared/components/ui/Badge";
 import {
@@ -32,18 +32,6 @@ const AddProduct = () => {
   const [modalTab, setModalTab] = useState("general");
   const [isSaving, setIsSaving] = useState(false);
 
-  const makeSku = (name, index = 1) => {
-    const prefix =
-      String(name || "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "")
-        .slice(0, 5) || "item";
-    return `${prefix}-${String(index).padStart(3, "0")}`;
-  };
-
-  const isAutoSku = (sku, name, index = 1) =>
-    String(sku || "").toLowerCase() === makeSku(name, index);
-
   const [formData, setFormData] = useState({
     name: "",
     slug: "",
@@ -52,7 +40,7 @@ const AddProduct = () => {
     price: "",
     salePrice: "",
     stock: "",
-    lowStockAlert: 5,
+    lowStockAlert: "",
     category: "",
     subcategory: "",
     header: "",
@@ -164,32 +152,6 @@ const AddProduct = () => {
   const [dbCategories, setDbCategories] = useState([]);
   const [isLoadingCats, setIsLoadingCats] = useState(true);
 
-  useEffect(() => {
-    setFormData((prev) => {
-      if (!prev.name) return prev;
-
-      const nextSku =
-        !prev.sku || isAutoSku(prev.sku, prev.name, 1)
-          ? makeSku(prev.name, 1)
-          : prev.sku;
-
-      const nextVariants = prev.variants.map((variant, idx) => {
-        const variantIndex = idx + 1;
-        const shouldAuto =
-          !variant.sku || isAutoSku(variant.sku, prev.name, variantIndex);
-        return shouldAuto
-          ? { ...variant, sku: makeSku(prev.name, variantIndex) }
-          : variant;
-      });
-
-      const changed =
-        nextSku !== prev.sku ||
-        nextVariants.some((variant, idx) => variant !== prev.variants[idx]);
-
-      return changed ? { ...prev, sku: nextSku, variants: nextVariants } : prev;
-    });
-  }, [formData.name]);
-
   React.useEffect(() => {
     const fetchCats = async () => {
       try {
@@ -248,7 +210,7 @@ const AddProduct = () => {
 
       // Map top-level price/stock from first variant for indexing/listing
       data.append("price", firstVariant.price);
-      data.append("salePrice", firstVariant.salePrice || 0);
+      data.append("salePrice", firstVariant.salePrice ?? "");
       data.append("stock", firstVariant.stock);
 
       // Category IDs
@@ -264,21 +226,15 @@ const AddProduct = () => {
         data.append("mainImage", formData.mainImageFile);
       }
 
-      if (formData.galleryFiles && formData.galleryFiles.length > 0) {
-        formData.galleryFiles.forEach(file => {
-          data.append("galleryImages", file);
-        });
-      }
+      (formData.galleryFiles || []).forEach((file) => {
+        data.append("galleryImages", file);
+      });
 
-      if (formData.resultFiles && formData.resultFiles.length > 0) {
-        formData.resultFiles.forEach(file => {
-          data.append("resultImages", file);
-        });
-      }
+      (formData.resultFiles || []).forEach((file) => {
+        data.append("resultImages", file);
+      });
 
-      if (formData.tabbedSections && formData.tabbedSections.length > 0) {
-        data.append("tabbedSections", JSON.stringify(formData.tabbedSections));
-      }
+      data.append("tabbedSections", JSON.stringify(formData.tabbedSections || []));
 
       // Variants
       data.append("variants", JSON.stringify(formData.variants));
@@ -329,6 +285,14 @@ const AddProduct = () => {
       };
       reader.readAsDataURL(file);
     }
+  };
+
+  const deleteGalleryImage = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      galleryImages: (prev.galleryImages || []).filter((_, i) => i !== index),
+      galleryFiles: (prev.galleryFiles || []).filter((_, i) => i !== index),
+    }));
   };
 
   const deleteResultImage = (index) => {
@@ -424,26 +388,9 @@ const AddProduct = () => {
                 </label>
                 <input
                   value={formData.name}
-                  onChange={(e) => {
-                    const nextName = e.target.value;
-                    setFormData((prev) => ({
-                      ...prev,
-                      name: nextName,
-                      sku:
-                        !prev.sku || isAutoSku(prev.sku, prev.name, 1)
-                          ? makeSku(nextName, 1)
-                          : prev.sku,
-                      variants: prev.variants.map((variant, idx) => {
-                        const variantIndex = idx + 1;
-                        const shouldAuto =
-                          !variant.sku ||
-                          isAutoSku(variant.sku, prev.name, variantIndex);
-                        return shouldAuto
-                          ? { ...variant, sku: makeSku(nextName, variantIndex) }
-                          : variant;
-                      }),
-                    }));
-                  }}
+                  onChange={(e) =>
+                    setFormData({ ...formData, name: e.target.value })
+                  }
                   className="w-full px-4 py-2.5 bg-slate-100 border-none rounded-md text-sm font-semibold outline-none ring-primary/5 focus:ring-2 transition-all"
                   placeholder="e.g. Premium Basmati Rice"
                 />
@@ -604,7 +551,7 @@ const AddProduct = () => {
                           price: "",
                           salePrice: "",
                           stock: "",
-                          sku: makeSku(prev.name, prev.variants.length + 1),
+                          sku: "",
                           barcode: "",
                         },
                       ],
@@ -639,20 +586,12 @@ const AddProduct = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            setFormData((prev) => {
-                              const remaining = prev.variants
-                                .map((item, idx) => ({ variant: item, oldIndex: idx + 1 }))
-                                .filter((item) => item.oldIndex !== index + 1)
-                                .map((item, newIdx) => {
-                                  const shouldAuto =
-                                    !item.variant.sku ||
-                                    isAutoSku(item.variant.sku, prev.name, item.oldIndex);
-                                  return shouldAuto
-                                    ? { ...item.variant, sku: makeSku(prev.name, newIdx + 1) }
-                                    : item.variant;
-                                });
-                              return { ...prev, variants: remaining };
-                            });
+                            setFormData((prev) => ({
+                              ...prev,
+                              variants: prev.variants.filter(
+                                (_, idx) => idx !== index,
+                              ),
+                            }));
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                           title="Remove variant">
@@ -699,7 +638,7 @@ const AddProduct = () => {
                             newVariants[index].sku = e.target.value;
                             setFormData({ ...formData, variants: newVariants });
                           }}
-                          placeholder={makeSku(formData.name, index + 1)}
+                          placeholder="AUTO-GENERATED"
                           className="w-full px-3.5 py-2.5 bg-white ring-1 ring-slate-200 border-none rounded-xl text-xs font-mono font-bold outline-none focus:ring-2 focus:ring-primary/20 transition-all"
                         />
                       </div>
@@ -721,7 +660,7 @@ const AddProduct = () => {
                               newVariants[index].sellerPrice = e.target.value;
                               setFormData({ ...formData, variants: newVariants });
                             }}
-                            placeholder="400"
+                            placeholder="e.g. 400"
                             className="w-full pl-7 pr-3 py-2.5 bg-white ring-1 ring-slate-200 border-none rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-primary/20 transition-all"
                           />
                         </div>
@@ -741,7 +680,7 @@ const AddProduct = () => {
                               newVariants[index].price = e.target.value;
                               setFormData({ ...formData, variants: newVariants });
                             }}
-                            placeholder="500"
+                            placeholder="e.g. 500"
                             className="w-full pl-7 pr-3 py-2.5 bg-white ring-1 ring-slate-200 border-none rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-primary/20 transition-all"
                           />
                         </div>
@@ -761,7 +700,7 @@ const AddProduct = () => {
                               newVariants[index].salePrice = e.target.value;
                               setFormData({ ...formData, variants: newVariants });
                             }}
-                            placeholder="450"
+                            placeholder="e.g. 450"
                             className="w-full pl-7 pr-3 py-2.5 bg-brand-50/70 ring-1 ring-brand-200 border-none rounded-xl text-xs font-bold text-brand-700 outline-none focus:ring-2 focus:ring-brand-300 transition-all"
                           />
                         </div>
@@ -779,7 +718,7 @@ const AddProduct = () => {
                             newVariants[index].stock = e.target.value;
                             setFormData({ ...formData, variants: newVariants });
                           }}
-                          placeholder="10"
+                          placeholder="e.g. 10"
                           className="w-full px-3.5 py-2.5 bg-white ring-1 ring-slate-200 border-none rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-primary/20 transition-all"
                         />
                       </div>
@@ -963,10 +902,22 @@ const AddProduct = () => {
                       key={i}
                       className="aspect-square rounded-md border-2 border-dashed border-slate-200 bg-slate-50 flex flex-col items-center justify-center group hover:border-primary hover:bg-primary/5 transition-all cursor-pointer relative overflow-hidden">
                       {formData.galleryImages[i - 1] ? (
-                        <img
-                          src={formData.galleryImages[i - 1]}
-                          className="w-full h-full object-contain p-2"
-                        />
+                        <div className="relative w-full h-full group">
+                          <img
+                            src={formData.galleryImages[i - 1]}
+                            className="w-full h-full object-contain p-2"
+                          />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteGalleryImage(i - 1);
+                            }}
+                            className="absolute top-2 right-2 p-1.5 rounded-full bg-white/95 text-rose-500 shadow-md opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-all z-20 cursor-pointer"
+                          >
+                            <HiOutlineTrash className="h-4 w-4" />
+                          </button>
+                        </div>
                       ) : (
                         <>
                           <input

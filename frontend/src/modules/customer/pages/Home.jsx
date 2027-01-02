@@ -521,7 +521,8 @@ const Home = () => {
         nextHomeData.todayBestPrices = (Array.isArray(rawTbp) ? rawTbp : []).map((p) => ({
           ...p,
           id: p._id || p.id,
-          originalPrice: p.price,
+          // The API already sets price to the sale price and originalPrice to the MRP.
+          originalPrice: p.originalPrice || p.price,
           price: p.salePrice || p.price,
           weight: p.weight || "1 unit",
           deliveryTime: "8-15 mins",

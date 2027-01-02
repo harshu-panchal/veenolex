@@ -448,32 +448,30 @@ const ProductManagement = () => {
       data.append("tags", formData.tags);
       data.append("variants", JSON.stringify(formData.variants));
 
+      // Media contract: new uploads go under the plain keys, the URLs that
+      // survived editing go under the `*Keep` keys. Both are always sent, so
+      // the server can tell "unchanged" from "cleared" - without this an edit
+      // to price or stock used to wipe the photos.
+      const keptUrls = (list) =>
+        (list || []).filter((url) => typeof url === "string" && url.startsWith("http"));
+
       if (formData.mainImageFile) {
         data.append("mainImage", formData.mainImageFile);
       }
-      if (formData.galleryImages && formData.galleryImages.length > 0) {
-        formData.galleryImages.forEach((url) => {
-          if (typeof url === "string" && url.startsWith("http")) {
-            data.append("galleryImages", url);
-          }
-        });
-      }
-      if (formData.galleryFiles && formData.galleryFiles.length > 0) {
-        formData.galleryFiles.forEach((file) => data.append("galleryImages", file));
-      }
-      if (formData.resultImages && formData.resultImages.length > 0) {
-        formData.resultImages.forEach((url) => {
-          if (typeof url === "string" && url.startsWith("http")) {
-            data.append("resultImages", url);
-          }
-        });
-      }
-      if (formData.resultFiles && formData.resultFiles.length > 0) {
-        formData.resultFiles.forEach((file) => data.append("resultImages", file));
-      }
-      if (formData.tabbedSections && formData.tabbedSections.length > 0) {
-        data.append("tabbedSections", JSON.stringify(formData.tabbedSections));
-      }
+      data.append(
+        "mainImageUrl",
+        typeof formData.mainImage === "string" && formData.mainImage.startsWith("http")
+          ? formData.mainImage
+          : "",
+      );
+
+      data.append("galleryImagesKeep", JSON.stringify(keptUrls(formData.galleryImages)));
+      (formData.galleryFiles || []).forEach((file) => data.append("galleryImages", file));
+
+      data.append("resultImagesKeep", JSON.stringify(keptUrls(formData.resultImages)));
+      (formData.resultFiles || []).forEach((file) => data.append("resultImages", file));
+
+      data.append("tabbedSections", JSON.stringify(formData.tabbedSections || []));
 
       if (editingItem) {
         const response = await sellerApi.updateProduct(editingItem._id || editingItem.id, data);

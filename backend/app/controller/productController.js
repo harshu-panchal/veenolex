@@ -202,32 +202,88 @@ function parseImageList(input) {
   return single ? [single] : [];
 }
 
-function applyMediaFields(productData) {
-  const explicitMainImage = normalizeUrl(productData.mainImage || productData.mainImageUrl);
-  const galleryImages = parseImageList(productData.galleryImages);
-  const genericImages = parseImageList(productData.images);
+function has(payload, key) {
+  return Object.prototype.hasOwnProperty.call(payload, key);
+}
 
-  const mergedGallery = [...galleryImages, ...genericImages].filter(Boolean);
-  if (explicitMainImage) {
-    productData.mainImage = explicitMainImage;
-  } else if (mergedGallery.length > 0) {
+/**
+ * Normalises mainImage / galleryImages / resultImages on an incoming payload.
+ *
+ * The two modes are NOT cosmetic. On create, a payload with no `mainImage`
+ * means "none was chosen", so promoting the first gallery photo to the cover
+ * is helpful. On update, a payload with no `mainImage` means "the cover is
+ * unchanged" - promoting there overwrote the saved cover with a gallery photo
+ * AND removed that photo from the gallery, so every edit (a price, a stock
+ * count, anything) destroyed one image until the gallery ran dry.
+ *
+ * Under "update" a key that is absent is therefore left out of the $set
+ * entirely, and a key that is present but empty is an explicit clear.
+ *
+ * Callers submit retained URLs under the `*Keep` keys and newly uploaded
+ * files under the plain keys, so the two can never be confused.
+ */
+function applyMediaFields(productData, { mode = "create" } = {}) {
+  const isUpdate = mode === "update";
+
+  // --- Cover photo -------------------------------------------------------
+  // `mainImage` is set from an uploaded file; `mainImageUrl` is the URL the
+  // client kept. An empty mainImageUrl on update is a deliberate removal.
+  const uploadedMain = normalizeUrl(productData.mainImage);
+  const keptMainProvided = has(productData, "mainImageUrl");
+  const keptMain = normalizeUrl(productData.mainImageUrl);
+  delete productData.mainImageUrl;
+
+  const galleryProvided =
+    has(productData, "galleryImages") ||
+    has(productData, "galleryImagesKeep") ||
+    has(productData, "images");
+  const mergedGallery = [
+    ...parseImageList(productData.galleryImagesKeep),
+    ...parseImageList(productData.galleryImages),
+    ...parseImageList(productData.images),
+  ].filter(Boolean);
+  delete productData.galleryImagesKeep;
+
+  if (uploadedMain) {
+    productData.mainImage = uploadedMain;
+  } else if (keptMain) {
+    productData.mainImage = keptMain;
+  } else if (!isUpdate && mergedGallery.length > 0) {
+    // Create only: fall back to the first gallery photo as the cover.
     productData.mainImage = mergedGallery[0];
     mergedGallery.shift();
+  } else if (isUpdate && keptMainProvided) {
+    // The client sent an empty mainImageUrl: the cover was removed on purpose.
+    productData.mainImage = "";
   } else {
+    // Nothing said about the cover - leave whatever is stored alone.
     delete productData.mainImage;
   }
 
   if (mergedGallery.length > 0) {
     productData.galleryImages = mergedGallery;
-  } else if (productData.galleryImages !== undefined) {
+  } else if (galleryProvided) {
     productData.galleryImages = [];
+  } else {
+    delete productData.galleryImages;
   }
+  delete productData.images;
 
-  const resultImages = parseImageList(productData.resultImages);
-  if (resultImages.length > 0) {
-    productData.resultImages = resultImages;
-  } else if (productData.resultImages !== undefined) {
+  // --- Result images -----------------------------------------------------
+  const resultProvided =
+    has(productData, "resultImages") || has(productData, "resultImagesKeep");
+  const mergedResults = [
+    ...parseImageList(productData.resultImagesKeep),
+    ...parseImageList(productData.resultImages),
+  ].filter(Boolean);
+  delete productData.resultImagesKeep;
+
+  if (mergedResults.length > 0) {
+    productData.resultImages = mergedResults;
+  } else if (resultProvided) {
     productData.resultImages = [];
+  } else {
+    delete productData.resultImages;
   }
 }
 
@@ -887,7 +943,7 @@ export const createProduct = async (req, res) => {
       productData.sku = await getUniqueSku(productData.name, Product);
     }
 
-    applyMediaFields(productData);
+    applyMediaFields(productData, { mode: "create" });
 
     // Handle tags if string
     if (typeof productData.tags === "string") {
@@ -1020,21 +1076,20 @@ export const updateProduct = async (req, res) => {
           });
         }
       }
+      // Newly uploaded files go under the plain keys; applyMediaFields then
+      // merges them after the URLs the client chose to keep (`*Keep`). Any URL
+      // an older client still sends under the plain key is preserved here.
       if (galleryUrls.length > 0) {
-        const existingGallery = Array.isArray(productData.galleryImages)
-          ? productData.galleryImages
-          : typeof productData.galleryImages === "string" && productData.galleryImages.trim()
-          ? [productData.galleryImages]
-          : [];
-        productData.galleryImages = [...existingGallery, ...galleryUrls];
+        productData.galleryImages = [
+          ...parseImageList(productData.galleryImages),
+          ...galleryUrls,
+        ];
       }
       if (resultUrls.length > 0) {
-        const existingResults = Array.isArray(productData.resultImages)
-          ? productData.resultImages
-          : typeof productData.resultImages === "string" && productData.resultImages.trim()
-          ? [productData.resultImages]
-          : [];
-        productData.resultImages = [...existingResults, ...resultUrls];
+        productData.resultImages = [
+          ...parseImageList(productData.resultImages),
+          ...resultUrls,
+        ];
       }
     }
 
@@ -1095,7 +1150,7 @@ export const updateProduct = async (req, res) => {
       productData.sku = product.sku || (await getUniqueSku(skuBaseName, Product, id));
     }
 
-    applyMediaFields(productData);
+    applyMediaFields(productData, { mode: "update" });
 
     if (typeof productData.tags === "string") {
       productData.tags = productData.tags.split(",").map((tag) => tag.trim());

@@ -113,154 +113,37 @@ const cleanDescription = (text) => {
     return clean.replace(/\s+/g, " ").trim();
 };
 
-// Utility to parse key ingredients, usage, and suitability content with smart category fallbacks
+// Builds the tabbed sections strictly from what the admin/seller entered.
+// No invented copy: an empty field means the tab simply is not rendered.
 const getTabbedSectionsContent = (product) => {
     if (!product) return { ingredients: [], howToUse: "", suitableFor: "" };
 
-    const name = (product.name || "").toLowerCase();
+    const ingredients = (product.ingredients || "")
+        .split(",")
+        .map((ing) => ing.trim())
+        .filter(Boolean)
+        .map((name) => ({ name, description: "" }));
 
-    // Default fallback values
-    let ingredients = [
-        {
-            name: "Natural Extracts",
-            description: "Packed with active plant nutrients that deeply nourish and revitalize your skin from within."
-        },
-        {
-            name: "Vitamin E & C",
-            description: "Powerful antioxidants that protect skin cells against environmental damage while promoting a natural glow."
-        },
-        {
-            name: "Glycerin",
-            description: "A hydration booster that binds moisture to the skin, keeping it soft, plump, and deeply moisturized."
-        }
-    ];
-
-    let howToUse = "Take a small amount and apply evenly onto clean skin or hair. Gently massage in upward circular motions until fully absorbed. Use twice daily for best results.";
-    let suitableFor = "This product is dermatologically tested and suitable for all skin and hair types, including sensitive skin. Safe for daily use.";
-
-    // 1. Customize for Rice Water face wash / skin products
-    if (name.includes("rice") || name.includes("glass skin")) {
-        ingredients = [
-            {
-                name: "Rice Water",
-                description: "Rich in antioxidants, it fights free radical damage and brightens the skin. It also evens out the skin tone."
-            },
-            {
-                name: "Niacinamide",
-                description: "It is proven to reduce dark spots and acne marks, resulting in clearer and even skin tone."
-            },
-            {
-                name: "Glycerin",
-                description: "Proven to be a potent humectant, it locks in hydration, keeping the skin moisturized and supple."
-            }
-        ];
-        howToUse = "Apply a small amount of face wash on wet face. Gently massage in circular motions to work up a lather. Rinse thoroughly with water and pat dry. Use twice daily.";
-        suitableFor = "Suitable for all skin types. Recommended for anyone looking to achieve a hydrated, bright, and even glass skin tone.";
-    }
-    // 2. Customize for Hair Oil / Shampoo
-    else if (name.includes("hair") || name.includes("oil") || name.includes("shampoo")) {
-        ingredients = [
-            {
-                name: "Amla & Bhringraj Extracts",
-                description: "Highly renowned herbs that strengthen hair follicles, prevent premature greying, and stimulate hair growth."
-            },
-            {
-                name: "Onion Seed Oil",
-                description: "Rich in sulfur and potassium, it minimizes hair breakage and thinning while accelerating healthy regrowth."
-            },
-            {
-                name: "Almond Oil",
-                description: "Deeply conditions the scalp, softens dry and frizzy strands, and restores natural shine."
-            }
-        ];
-        howToUse = "Apply a generous amount directly to hair and scalp. Massage gently with fingertips for 5-10 minutes. Leave it on for at least 30 minutes (or overnight) before washing off.";
-        suitableFor = "Dermatologically tested and suitable for dry, damaged, colored, and chemically-treated hair. Safe for all hair textures.";
-    }
-    // 3. Customize for Serums
-    else if (name.includes("serum")) {
-        ingredients = [
-            {
-                name: "Vitamin C & Niacinamide",
-                description: "Fades pigmentation, reduces dark spots, and shields skin from sun damage for a brighter look."
-            },
-            {
-                name: "Hyaluronic Acid",
-                description: "An ultra-hydrating agent that holds up to 1000x its weight in water, smoothing out fine lines."
-            },
-            {
-                name: "Aloe Vera",
-                description: "Soothes irritated skin, reduces redness, and provides a lightweight calming layer."
-            }
-        ];
-        howToUse = "Apply 3-5 drops of serum on clean face and neck. Gently pat into the skin using fingertips until absorbed. Follow up with a moisturizer and sunscreen.";
-        suitableFor = "Perfect for all skin types. Especially beneficial for oily, combination, dull, and acne-prone skin.";
-    }
-
-    // Override ingredients if explicitly provided in product.ingredients
-    if (product.ingredients && product.ingredients.trim()) {
-        ingredients = product.ingredients.split(',').map(ing => {
-            const trimmed = ing.trim();
-            return {
-                name: trimmed,
-                description: `Key active ingredient in this formulation.`
-            };
-        });
-    }
-
-    return { ingredients, howToUse, suitableFor };
+    return { ingredients, howToUse: "", suitableFor: "" };
 };
 
-// Utility to get rotating ingredients list based on description, tags, name or defaults
+// Rotating ingredients strip: only what the admin/seller actually entered,
+// falling back to the product's own tags. Never to a canned list.
 const getIngredientsList = (product) => {
     if (!product) return [];
-    
-    // 0. Prioritize explicit dynamic ingredients entered by the seller/admin
+
     if (product.ingredients && product.ingredients.trim()) {
         return product.ingredients
             .split(",")
-            .map(i => i.trim())
-            .filter(i => i.length > 0);
+            .map((i) => i.trim())
+            .filter((i) => i.length > 0);
     }
-    
-    // 1. Try to extract from description
-    const desc = product.description || "";
-    
-    // Look for lines or sections containing ingredients
-    const match = desc.match(/(?:ingredients|key ingredients|made of|active ingredients)[:\-\s\n]+([^.]+)/i);
-    if (match && match[1]) {
-        const list = match[1]
-            .split(/,|\band\b/)
-            .map(i => i.trim())
-            .filter(i => i.length > 2 && i.length < 25 && !i.toLowerCase().includes("water") && !i.toLowerCase().includes("aqua"));
-        if (list.length > 0) return list;
+
+    if (Array.isArray(product.tags) && product.tags.length > 0) {
+        return product.tags.map((t) => String(t).trim()).filter(Boolean);
     }
-    
-    // 2. Fallbacks based on category/brand/name
-    const name = (product.name || "").toLowerCase();
-    if (name.includes("hair oil") || name.includes("oil")) {
-        return ["Amla", "Bhringraj", "Neem Extract", "Sesame Oil", "Shikakai", "Brahmi", "Hibiscus"];
-    }
-    if (name.includes("face wash") || name.includes("cleanser") || name.includes("skin") || name.includes("wash")) {
-        return ["Rice Water", "Niacinamide", "Aloe Vera", "Vitamin E", "Hyaluronic Acid", "Tea Tree Oil"];
-    }
-    if (name.includes("shampoo") || name.includes("conditioner")) {
-        return ["Onion Extract", "Keratin", "Argan Oil", "Biotin", "Almond Oil"];
-    }
-    if (name.includes("serum")) {
-        return ["Vitamin C", "Retinol", "Salicylic Acid", "Niacinamide", "Hyaluronic Acid", "Rosehip Oil"];
-    }
-    if (name.includes("cream") || name.includes("moisturizer") || name.includes("gel")) {
-        return ["Shea Butter", "Cocoa Butter", "Ceramides", "Vitamin E", "Glycerin", "Jojoba Oil"];
-    }
-    
-    // 3. Fallback tags
-    if (product.tags && product.tags.length > 0) {
-        const cleanTags = product.tags.filter(t => t.length > 2 && t.length < 20);
-        if (cleanTags.length > 0) return cleanTags;
-    }
-    
-    // 4. Default general natural ingredients
-    return ["100% Pure & Natural", "Toxin Free", "Paraben Free", "Silicon Free", "Cruelty Free"];
+
+    return [];
 };
 
 const slideVariants = {
@@ -366,30 +249,29 @@ const ProductDetailPage = () => {
     const [activeSectionTab, setActiveSectionTab] = useState('ingredients');
     const activeTabs = React.useMemo(() => {
         if (product && Array.isArray(product.tabbedSections) && product.tabbedSections.length > 0) {
-            return product.tabbedSections.map((s, idx) => ({
-                id: `tab-${idx}`,
-                title: s.title || `Tab ${idx + 1}`,
-                content: s.content || ""
-            }));
+            // Only tabs the admin actually filled in (a title or some content).
+            return product.tabbedSections
+                .map((s, idx) => ({
+                    id: `tab-${idx}`,
+                    title: (s.title || "").trim(),
+                    content: (s.content || "").trim()
+                }))
+                .filter((t) => t.title || t.content)
+                .map((t, idx) => ({ ...t, title: t.title || `Tab ${idx + 1}` }));
         }
-        const defaults = getTabbedSectionsContent(product);
-        return [
-            {
-                id: 'ingredients',
-                title: 'Key Ingredients',
-                content: defaults.ingredients || []
-            },
-            {
-                id: 'howToUse',
-                title: 'How to use',
-                content: defaults.howToUse || ""
-            },
-            {
-                id: 'suitableFor',
-                title: 'Suitable For',
-                content: defaults.suitableFor || ""
-            }
-        ];
+
+        // No custom tabs: fall back only to the Key Ingredients the admin typed.
+        const entered = getTabbedSectionsContent(product);
+        if (entered.ingredients.length > 0) {
+            return [
+                {
+                    id: 'ingredients',
+                    title: 'Key Ingredients',
+                    content: entered.ingredients
+                }
+            ];
+        }
+        return [];
     }, [product]);
 
     useEffect(() => {
@@ -556,8 +438,9 @@ const ProductDetailPage = () => {
     }, [activePrice, appliedCoupon]);
 
     const netContentInfo = React.useMemo(() => {
-        if (!product) return { content: "150ml", usp: "" };
-        const nameStr = activeVariant?.name || product.weight || "150 ml";
+        if (!product) return { content: "", usp: "" };
+        const nameStr = activeVariant?.name || product.weight || "";
+        if (!nameStr) return { content: "", usp: "" };
         const numMatch = nameStr.match(/(\d+(?:\.\d+)?)\s*(ml|g|kg|l|pcs|unit)/i);
         if (numMatch) {
             const val = parseFloat(numMatch[1]);
@@ -574,75 +457,40 @@ const ProductDetailPage = () => {
         };
     }, [product, activeVariant, activePrice]);
 
-    // Dynamic additional information parser with fallback values matching the mobile screenshot
+    // Additional information is shown strictly from what the admin/seller entered.
+    // Nothing is invented: a field left blank is simply not rendered.
     const dynamicAdditionalInfo = React.useMemo(() => {
         if (!product) return {};
 
-        const desc = product.description || "";
-        
-        // 1. Manufactured By
-        let mfdBy = "";
-        if (product.manufacturedBy && product.manufacturedBy.trim()) {
-            mfdBy = product.manufacturedBy.trim();
-        } else {
-            const mfdMatch = desc.match(/(?:manufactured\s+by|mfd\s+by|produced\s+by)[:\s\-]+([^.\n,]+(?:,\s*[^.\n,]+){0,2})/i);
-            if (mfdMatch && mfdMatch[1]) {
-                mfdBy = mfdMatch[1].trim();
-            } else if (product.sellerId?.shopName) {
-                mfdBy = product.sellerId.shopName;
-            }
-            if (!mfdBy || mfdBy.length < 5) {
-                mfdBy = "Indo Herbal Products, Kapco international Ltd.";
-            }
-        }
-
-        // 2. Marketed By (always use Veenolex Consumer Private Limited instead of Honasa Consumer as fallback)
-        let mktBy = "";
-        if (product.marketedBy && product.marketedBy.trim()) {
-            mktBy = product.marketedBy.trim();
-        } else {
-            mktBy = "Veenolex Consumer Private Limited, 10th and 11th Floor, Capital Cyberscape, Sector 59, Gurugram, Haryana, 122101";
-        }
-
-        // 3. Best Before
-        let bestBefore = "";
-        if (product.bestBefore && product.bestBefore.trim()) {
-            bestBefore = product.bestBefore.trim();
-        } else {
-            bestBefore = "18 Months";
-            const bbMatch = desc.match(/(?:best\s+before|shelf\s+life|expiry|exp\s+date)[:\s\-]+(\d+\s*(?:months|years|days|month|year))/i);
-            if (bbMatch && bbMatch[1]) {
-                bestBefore = bbMatch[1].trim();
-            }
-        }
-
-        // 4. License No
-        let licNo = "";
-        if (product.licenseNo && product.licenseNo.trim()) {
-            licNo = product.licenseNo.trim();
-        } else {
-            licNo = "HIM/COS/20/305,20/C/U.A/2010";
-            const licMatch = desc.match(/(?:license\s+no|lic\s+no|license\s+number|licence\s+no|fssai)[:\s\-]+([a-z0-9\/\s,\.\-\(\)]+)/i);
-            if (licMatch && licMatch[1]) {
-                const temp = licMatch[1].trim();
-                if (temp.length > 5 && temp.length < 40) {
-                    licNo = temp;
-                }
-            }
-        }
+        const clean = (value) => String(value || "").trim();
 
         return {
-            manufacturedBy: mfdBy,
-            marketedBy: mktBy,
-            bestBefore,
-            licenseNo: licNo,
-            brand: product.brand || "Veenolex",
-            sku: product.sku || activeVariant?.sku || "N/A",
-            weight: product.weight || activeVariant?.name || "150 ml",
-            seller: product.sellerId?.shopName || "Veenolex Seller",
-            category: product.categoryId?.name || "Beauty & Personal Care"
+            manufacturedBy: clean(product.manufacturedBy),
+            marketedBy: clean(product.marketedBy),
+            bestBefore: clean(product.bestBefore),
+            licenseNo: clean(product.licenseNo),
+            brand: clean(product.brand),
+            sku: clean(product.sku) || clean(activeVariant?.sku),
+            weight: clean(product.weight) || clean(activeVariant?.name),
+            seller: clean(product.sellerId?.shopName),
+            category: clean(product.categoryId?.name)
         };
     }, [product, activeVariant]);
+
+    // Which halves of the Additional Information panel actually have content.
+    const hasSecondaryInfo = Boolean(
+        dynamicAdditionalInfo.brand ||
+        dynamicAdditionalInfo.sku ||
+        dynamicAdditionalInfo.weight ||
+        dynamicAdditionalInfo.seller
+    );
+    const hasAdditionalInfo = Boolean(
+        dynamicAdditionalInfo.manufacturedBy ||
+        dynamicAdditionalInfo.marketedBy ||
+        dynamicAdditionalInfo.bestBefore ||
+        dynamicAdditionalInfo.licenseNo ||
+        hasSecondaryInfo
+    );
 
 
     const cartTotal = React.useMemo(() => {
@@ -825,7 +673,7 @@ const ProductDetailPage = () => {
 
     const variants = Array.isArray(product.variants) ? product.variants : [];
     const displayVariants = variants.length > 0 ? variants : [{
-        name: product.weight || "150 ml",
+        name: product.weight || "",
         price: product.price,
         salePrice: product.salePrice,
         stock: product.stock,
@@ -1071,6 +919,7 @@ const ProductDetailPage = () => {
 
                 <div className="lg:w-[55%] xl:w-[60%] space-y-6 md:space-y-8">
                     {/* Rotating Ingredients Strip */}
+                    {ingredientsList.length > 0 && (
                     <div className="bg-slate-50 border border-slate-100/80 py-3 px-5 flex items-center justify-center rounded-2xl shadow-sm">
                         <div className="flex-1 flex justify-center items-center h-6 overflow-hidden">
                             <AnimatePresence mode="wait">
@@ -1082,11 +931,12 @@ const ProductDetailPage = () => {
                                     transition={{ duration: 0.3 }}
                                     className="font-extrabold text-slate-700 text-xs uppercase tracking-wider text-center"
                                 >
-                                    ✨ {ingredientsList[activeIngredientIdx] || "Natural Formula"}
+                                    ✨ {ingredientsList[activeIngredientIdx]}
                                 </motion.span>
                             </AnimatePresence>
                         </div>
                     </div>
+                    )}
 
                     <div>
                         <h1 ref={titleRef} className="text-xl md:text-2xl font-bold text-slate-800 leading-tight tracking-tight mb-2 mt-2 font-sans">
@@ -1103,9 +953,14 @@ const ProductDetailPage = () => {
                                 </span>
                             </div>
 
-                            <div className="text-[11px] font-semibold text-slate-600">
-                                Net Content: <span className="font-extrabold text-slate-800">{netContentInfo.content}</span> (USP: <span className="font-extrabold text-slate-800">{netContentInfo.usp}</span>)
-                            </div>
+                            {netContentInfo.content && (
+                                <div className="text-[11px] font-semibold text-slate-600">
+                                    Net Content: <span className="font-extrabold text-slate-800">{netContentInfo.content}</span>
+                                    {netContentInfo.usp && (
+                                        <> (USP: <span className="font-extrabold text-slate-800">{netContentInfo.usp}</span>)</>
+                                    )}
+                                </div>
+                            )}
 
                             <div className="flex items-baseline gap-2">
                                 <span className="text-2xl font-black text-slate-900">₹{finalPrice}</span>
@@ -1284,20 +1139,30 @@ const ProductDetailPage = () => {
                         </div>
                     </div>
 
-                    <div className="hidden md:grid grid-cols-3 gap-4">
-                        <div className="bg-white/80 p-5 rounded-[1.75rem] border border-slate-100 shadow-sm text-center transition-all hover:shadow-md hover:bg-white">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Weight / Unit</p>
-                            <p className="text-base font-black text-slate-800">{activeVariant?.name || product.weight || '1 unit'}</p>
-                        </div>
-                        <div className="bg-white/80 p-5 rounded-[1.75rem] border border-slate-100 shadow-sm text-center transition-all hover:shadow-md hover:bg-white">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Stock Status</p>
-                            <p className="text-base font-black text-slate-800">{product.stock > 0 ? 'In Stock' : 'Out of Stock'}</p>
-                        </div>
-                        <div className="bg-white/80 p-5 rounded-[1.75rem] border border-slate-100 shadow-sm text-center transition-all hover:shadow-md hover:bg-white">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">Seller / Store</p>
-                            <p className="text-base font-black text-slate-800 truncate">{product.sellerId?.shopName || product.brand || 'Veenolex'}</p>
-                        </div>
-                    </div>
+                    {/* Spec cards - a card is dropped when the admin left its field blank */}
+                    {(() => {
+                        const specCards = [];
+                        const unitLabel = String(activeVariant?.name || product.weight || "").trim();
+                        if (unitLabel) specCards.push({ label: "Weight / Unit", value: unitLabel });
+                        specCards.push({ label: "Stock Status", value: product.stock > 0 ? "In Stock" : "Out of Stock" });
+                        const storeLabel = String(product.sellerId?.shopName || product.brand || "").trim();
+                        if (storeLabel) specCards.push({ label: "Seller / Store", value: storeLabel });
+
+                        return (
+                            <div
+                                className={cn(
+                                    "hidden md:grid gap-4",
+                                    specCards.length === 3 ? "grid-cols-3" : specCards.length === 2 ? "grid-cols-2" : "grid-cols-1"
+                                )}>
+                                {specCards.map((card) => (
+                                    <div key={card.label} className="bg-white/80 p-5 rounded-[1.75rem] border border-slate-100 shadow-sm text-center transition-all hover:shadow-md hover:bg-white">
+                                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5">{card.label}</p>
+                                        <p className="text-base font-black text-slate-800 truncate">{card.value}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        );
+                    })()}
 
                     {/* Mobile Specific Sections (Select Size, Delivery, Badges) */}
                     <div className="md:hidden space-y-6 mt-6 pt-6 border-t border-slate-100">
@@ -1466,59 +1331,52 @@ const ProductDetailPage = () => {
                             *Ratings given on Veenolex website and other third party website.
                         </div>
 
-                        {/* Product Description */}
+                        {/* Product Description - only when the admin wrote one */}
+                        {cleanedDescription && (
                         <div className="bg-white border border-slate-200/60 rounded-2xl overflow-hidden shadow-sm shadow-black/5">
                             <div className="bg-[#e9fbdb] px-4 py-3 border-b border-slate-200/40">
                                 <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">Product Description</h4>
                             </div>
                             <div className="p-4 text-xs font-semibold text-slate-600 leading-relaxed font-sans whitespace-pre-line">
-                                {cleanedDescription || "Fresh and premium quality product sourced directly from local vendors."}
+                                {cleanedDescription}
                             </div>
                         </div>
+                        )}
 
-                        {/* Results Section */}
+                        {/* Results Section - only when the admin uploaded result images */}
+                        {product.resultImages && product.resultImages.length > 0 && (
                         <div className="bg-white border border-slate-200/60 rounded-2xl overflow-hidden shadow-sm shadow-black/5">
                             <div className="bg-[#e9fbdb] px-4 py-3 border-b border-slate-200/40">
                                 <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">Results</h4>
                             </div>
                             <div className="p-4">
-                                {product.resultImages && product.resultImages.length > 0 ? (
-                                    <div className="grid grid-cols-2 gap-3">
-                                        {product.resultImages.map((imgUrl, index) => (
-                                            <div 
-                                                key={index} 
-                                                className="relative aspect-square rounded-xl overflow-hidden border border-slate-100 shadow-sm cursor-pointer hover:scale-[1.02] active:scale-95 transition-all duration-300 group"
-                                                onClick={() => {
-                                                    setLightboxImages(product.resultImages);
-                                                    setLightboxIndex(index);
-                                                    setIsLightboxOpen(true);
-                                                }}
-                                            >
-                                                <img 
-                                                    src={applyCloudinaryTransform(imgUrl, "f_auto,q_auto,w_500")} 
-                                                    alt={`Result ${index + 1}`} 
-                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                                                    loading="lazy"
-                                                />
-                                                <div className="absolute inset-0 bg-black/5 group-hover:bg-black/0 transition-colors duration-300" />
-                                            </div>
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <div className="p-2">
-                                        <div className="border border-dashed border-slate-200 bg-slate-50/50 rounded-xl min-h-[200px] flex flex-col items-center justify-center text-center p-4">
-                                            <div className="text-3xl filter grayscale opacity-30 mb-2">📊</div>
-                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Results Area</p>
-                                            <p className="text-[9px] font-bold text-slate-400/80 max-w-[180px] leading-normal mt-1">
-                                                Space reserved for dynamic product benefit and results images.
-                                            </p>
+                                <div className="grid grid-cols-2 gap-3">
+                                    {product.resultImages.map((imgUrl, index) => (
+                                        <div 
+                                            key={index} 
+                                            className="relative aspect-square rounded-xl overflow-hidden border border-slate-100 shadow-sm cursor-pointer hover:scale-[1.02] active:scale-95 transition-all duration-300 group"
+                                            onClick={() => {
+                                                setLightboxImages(product.resultImages);
+                                                setLightboxIndex(index);
+                                                setIsLightboxOpen(true);
+                                            }}
+                                        >
+                                            <img 
+                                                src={applyCloudinaryTransform(imgUrl, "f_auto,q_auto,w_500")} 
+                                                alt={`Result ${index + 1}`} 
+                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                                loading="lazy"
+                                            />
+                                            <div className="absolute inset-0 bg-black/5 group-hover:bg-black/0 transition-colors duration-300" />
                                         </div>
-                                    </div>
-                                )}
+                                    ))}
+                                </div>
                             </div>
                         </div>
+                        )}
 
-                        {/* Tabbed Info Section (Key Ingredients, How to use, Suitable For) */}
+                        {/* Tabbed Info Section - only tabs the admin filled in */}
+                        {activeTabs.length > 0 && (
                         <div className="space-y-4">
                             {/* Tabs Header */}
                             <div className="flex gap-2 overflow-x-auto pt-2 pb-1.5 scrollbar-hide -mx-4 px-4">
@@ -1588,8 +1446,10 @@ const ProductDetailPage = () => {
                                 })}
                             </div>
                         </div>
+                        )}
 
-                        {/* Additional Information (Collapsible) */}
+                        {/* Additional Information (Collapsible) - hidden entirely when nothing was entered */}
+                        {hasAdditionalInfo && (
                         <div className="bg-white border-t border-slate-100 px-4">
                             <button
                                 onClick={() => setIsAdditionalInfoOpen(!isAdditionalInfoOpen)}
@@ -1607,55 +1467,75 @@ const ProductDetailPage = () => {
 
                             {isAdditionalInfoOpen && (
                                 <div className="space-y-4 pb-5 pt-1 text-xs animate-in fade-in duration-300">
-                                    <div className="space-y-1">
-                                        <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">Manufactured By</div>
-                                        <div className="font-medium text-slate-500 leading-relaxed">
-                                            {dynamicAdditionalInfo.manufacturedBy}
-                                        </div>
-                                    </div>
-                                    <div className="space-y-1">
-                                        <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">Marketed By</div>
-                                        <div className="font-medium text-slate-500 leading-relaxed">
-                                            {dynamicAdditionalInfo.marketedBy}
-                                        </div>
-                                    </div>
-                                    <div className="grid grid-cols-2 gap-4">
+                                    {dynamicAdditionalInfo.manufacturedBy && (
                                         <div className="space-y-1">
-                                            <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">Best Before</div>
-                                            <div className="font-medium text-slate-500">
-                                                {dynamicAdditionalInfo.bestBefore}
-                                            </div>
-                                        </div>
-                                        <div className="space-y-1">
-                                            <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">License No</div>
+                                            <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">Manufactured By</div>
                                             <div className="font-medium text-slate-500 leading-relaxed">
-                                                {dynamicAdditionalInfo.licenseNo}
+                                                {dynamicAdditionalInfo.manufacturedBy}
                                             </div>
                                         </div>
-                                    </div>
-                                    
-                                    {/* Extra Dynamic Info to provide maximum dynamic context */}
-                                    <div className="grid grid-cols-2 gap-y-3 gap-x-4 pt-3 border-t border-dashed border-slate-100 text-[10px]">
+                                    )}
+                                    {dynamicAdditionalInfo.marketedBy && (
                                         <div className="space-y-1">
-                                            <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">Brand</div>
-                                            <div className="font-semibold text-slate-600 capitalize">{dynamicAdditionalInfo.brand}</div>
+                                            <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">Marketed By</div>
+                                            <div className="font-medium text-slate-500 leading-relaxed">
+                                                {dynamicAdditionalInfo.marketedBy}
+                                            </div>
                                         </div>
-                                        <div className="space-y-1">
-                                            <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">SKU</div>
-                                            <div className="font-semibold text-slate-600">{dynamicAdditionalInfo.sku}</div>
+                                    )}
+                                    {(dynamicAdditionalInfo.bestBefore || dynamicAdditionalInfo.licenseNo) && (
+                                        <div className="grid grid-cols-2 gap-4">
+                                            {dynamicAdditionalInfo.bestBefore && (
+                                                <div className="space-y-1">
+                                                    <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">Best Before</div>
+                                                    <div className="font-medium text-slate-500">
+                                                        {dynamicAdditionalInfo.bestBefore}
+                                                    </div>
+                                                </div>
+                                            )}
+                                            {dynamicAdditionalInfo.licenseNo && (
+                                                <div className="space-y-1">
+                                                    <div className="font-extrabold text-[10px] text-slate-800 uppercase tracking-wider">License No</div>
+                                                    <div className="font-medium text-slate-500 leading-relaxed">
+                                                        {dynamicAdditionalInfo.licenseNo}
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
-                                        <div className="space-y-1">
-                                            <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">Net Content</div>
-                                            <div className="font-semibold text-slate-600">{dynamicAdditionalInfo.weight}</div>
+                                    )}
+
+                                    {hasSecondaryInfo && (
+                                        <div className="grid grid-cols-2 gap-y-3 gap-x-4 pt-3 border-t border-dashed border-slate-100 text-[10px]">
+                                            {dynamicAdditionalInfo.brand && (
+                                                <div className="space-y-1">
+                                                    <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">Brand</div>
+                                                    <div className="font-semibold text-slate-600 capitalize">{dynamicAdditionalInfo.brand}</div>
+                                                </div>
+                                            )}
+                                            {dynamicAdditionalInfo.sku && (
+                                                <div className="space-y-1">
+                                                    <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">SKU</div>
+                                                    <div className="font-semibold text-slate-600">{dynamicAdditionalInfo.sku}</div>
+                                                </div>
+                                            )}
+                                            {dynamicAdditionalInfo.weight && (
+                                                <div className="space-y-1">
+                                                    <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">Net Content</div>
+                                                    <div className="font-semibold text-slate-600">{dynamicAdditionalInfo.weight}</div>
+                                                </div>
+                                            )}
+                                            {dynamicAdditionalInfo.seller && (
+                                                <div className="space-y-1">
+                                                    <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">Seller Shop</div>
+                                                    <div className="font-semibold text-slate-600">{dynamicAdditionalInfo.seller}</div>
+                                                </div>
+                                            )}
                                         </div>
-                                        <div className="space-y-1">
-                                            <div className="font-extrabold text-[9px] text-slate-400 uppercase tracking-wider">Seller Shop</div>
-                                            <div className="font-semibold text-slate-600">{dynamicAdditionalInfo.seller}</div>
-                                        </div>
-                                    </div>
+                                    )}
                                 </div>
                             )}
                         </div>
+                        )}
 
                         {/* Thick Mobile Section Divider */}
                         <div className="h-[8px] bg-slate-100 -mx-4" />
